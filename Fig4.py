@@ -1,119 +1,192 @@
-"""Plot the exact harmonic-model branches in Fig. 4 (NumPy, SciPy, Matplotlib)."""
+"""Recompute and plot the uniform-mobility comparison in Fig. 4.
+
+Dependencies: NumPy, SciPy, Matplotlib.
+Example: OPENBLAS_NUM_THREADS=1 python Fig4_uniform.py --workers 3
+The CSV is a cache. Omit --replot to recompute it.
+"""
+import argparse
+from concurrent.futures import ProcessPoolExecutor
 
 import matplotlib
-
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.lines import Line2D
 import numpy as np
-from scipy.optimize import brentq
+from scipy.optimize import brentq, root
+from scipy.sparse import coo_matrix
+from scipy.sparse.linalg import spsolve
+from scipy.special import exprel
 
-K = 1.0
-T = 1.0
-KAPPA = 0.2
-A_MAX = 0.45
-Q = KAPPA * T / (2 * K)
-BLUE, RED, GRAY = "#175585", "#9c3d24", "#59525c"
-
-plt.rcParams.update({
-    "font.family": "serif",
-    "font.serif": ["cmr10"],
-    "mathtext.fontset": "cm",
-    "axes.unicode_minus": False,
-    "axes.labelsize": 18,
-    "xtick.labelsize": 16,
-    "ytick.labelsize": 16,
-    "pdf.fonttype": 42,
-})
+TEMPERATURE = 0.05
+KAPPA = 7.4
+DELTA_A = 0.001
+CASES = [
+    (2, 0, (0.105, 0.176), (0.094, 0.439)),
+    (0, 0, (0.288, 0.10), (0.085, 0.40)),
+    (2, 1, (0.1645, 0.1985), (0.1588, 0.3752)),
+    (0, 1, (0.3556, 0.13), (0.1643, 0.42)),
+]
 
 
-def linear_rate(a):
-    return a * (K**2 - a**2) / ((1 + Q) * a**2 + Q * K**2)
+def drift(x, y, rate, amplitude, threshold):
+    radius = np.hypot(x, y)
+    safe_radius = np.maximum(radius, 1e-60)
+    radial_force = np.select(
+        [radius < np.sqrt(0.6), radius < np.sqrt(2.94 / 2.5)],
+        [-radius, 1.5 * radius - 1.5 / safe_radius],
+        default=-radius + 1.44 / safe_radius,
+    )
+    cosine, sine = x / safe_radius, y / safe_radius
+    z = np.clip((radius - 0.7) / 0.5, 0, 1)
+    profile = z**3 * (10 - 15 * z + 6 * z**2)
+    slope = 60 * z**2 * (1 - z)**2
+    radial_force += 2 * amplitude * slope * cosine * sine
+    angular_force = 2 * amplitude * profile * (cosine**2 - sine**2) / safe_radius
+    bx = rate * y + radial_force * cosine - angular_force * sine
+    by = radial_force * sine + angular_force * cosine
+    if threshold:
+        speed = np.maximum(np.hypot(bx, by), 1e-99)
+        factor = np.where(radius > 1, np.maximum(0, 1 - threshold / speed), 1)
+        bx, by = factor * bx, factor * by
+    return bx, by
 
 
-def stress(a):
-    return A_MAX / KAPPA * np.arctanh(a / A_MAX)
+def stationary_stresses(rate, amplitude, threshold, spacing):
+    """Return (drag stress, symmetric stress), using reflecting grid faces."""
+    padding = 1.6 if spacing <= 0.04 else 1.3
+    if threshold:
+        half_x = 3.8 + 0.9 * rate + threshold + padding
+        half_y = max(3.2, threshold + 1.75) + padding
+    else:
+        half_x, half_y = 3.45 + 0.9 * rate, 2.85
+    nx = 2 * int(half_x / spacing) + 1
+    ny = 2 * int(half_y / spacing) + 1
+    x = ((np.arange(nx) - nx // 2) * spacing)[:, None]
+    y = ((np.arange(ny) - ny // 2) * spacing)[None, :]
+    cells = np.arange(nx * ny).reshape(nx, ny)
+    left = np.r_[cells[:-1].ravel(), cells[:, :-1].ravel()]
+    right = np.r_[cells[1:].ravel(), cells[:, 1:].ravel()]
+    bx = drift(x[:-1] + spacing / 2, y, rate, amplitude, threshold)[0]
+    by = drift(x, y[:, :-1] + spacing / 2, rate, amplitude, threshold)[1]
+    bias = np.r_[bx.ravel(), by.ravel()] * spacing / TEMPERATURE
+    forward = TEMPERATURE / spacing**2 / exprel(-bias)
+    reverse = TEMPERATURE / spacing**2 / exprel(bias)
+    generator = coo_matrix(
+        (np.r_[-forward, forward, reverse, -reverse],
+         (np.r_[left, right, left, right], np.r_[left, left, right, right])),
+        shape=(nx * ny, nx * ny),
+    ).tocsc()
+    reference = nx * ny // 2
+    free = np.arange(nx * ny) != reference
+    probability = np.ones(nx * ny)
+    probability[free] = spsolve(
+        generator[free, :][:, free], -generator[free, reference].toarray().ravel()
+    )
+    probability = probability.reshape(nx, ny) / probability.sum()
+    bx = drift(x, y, rate, amplitude, threshold)[0]
+    return np.sum(probability * y * (rate * y - bx)), rate * np.sum(probability * y**2) / 2
 
 
-def saturating_rate(a):
-    s = stress(a)
-    return 2 * K * s * (K**2 - a**2) / (T * (K**2 + a**2) + 2 * K * s * a)
+def trace_branch(job):
+    threshold, closure, upper_guess, lower_guess, dry_spacing, points = job
+    spacing = dry_spacing if threshold else 0.040
+
+    def residual(rate, amplitude):
+        stresses = stationary_stresses(rate, amplitude, threshold, spacing)
+        return KAPPA * stresses[closure] - amplitude
+
+    def fold_conditions(pair):
+        rate, amplitude = pair
+        slope = (residual(rate, amplitude + DELTA_A)
+                 - residual(rate, amplitude - DELTA_A)) / (2 * DELTA_A)
+        return residual(rate, amplitude), slope
+
+    folds = []
+    for guess in (upper_guess, lower_guess):
+        result = root(fold_conditions, guess, options={"eps": 1e-7}, tol=1e-7)
+        if np.max(np.abs(fold_conditions(result.x))) > 1e-5:
+            raise RuntimeError(f"Fold search failed for {threshold=}, {closure=}: {result.x}")
+        folds.append(result.x)
+    (upper_rate, low_a), (lower_rate, high_a) = folds
+    if not (0 < lower_rate < upper_rate and 0 < low_a < high_a):
+        raise RuntimeError(f"Unexpected fold order: {folds}")
+
+    def rate_at(amplitude):
+        return brentq(lambda rate: residual(rate, amplitude), 0, 0.65, xtol=1e-8)
+
+    upper_amplitude = high_a + 0.8 if threshold else (2.30 if closure == 0 else 1.40)
+    rows = []
+    for segment, amplitudes in enumerate((
+        np.linspace(0.004, low_a, points),
+        np.linspace(low_a, high_a, points),
+        np.linspace(high_a, upper_amplitude, points * 2),
+    )):
+        for amplitude in amplitudes:
+            if amplitude == low_a:
+                rate = upper_rate
+            elif amplitude == high_a:
+                rate = lower_rate
+            else:
+                rate = rate_at(amplitude)
+            rows.append((threshold, closure, segment, amplitude, rate, amplitude / (KAPPA * rate)))
+    print(f"threshold={threshold}, closure={closure}, folds={folds}", flush=True)
+    return rows
 
 
-def saturating_slope(a):
-    """Derivative of the saturating rate with respect to a."""
-    s = stress(a)
-    ds = 1 / (KAPPA * (1 - (a / A_MAX)**2))
-    numerator = 2 * K * s * (K**2 - a**2)
-    denominator = T * (K**2 + a**2) + 2 * K * s * a
-    dn = 2 * K * (ds * (K**2 - a**2) - 2 * a * s)
-    dd = 2 * T * a + 2 * K * (ds * a + s)
-    return (dn * denominator - numerator * dd) / denominator**2
-
-
-def viscosity(a):
-    return stress(a) / saturating_rate(a)
+def plot(data):
+    plt.rcParams.update({
+        "font.family": "serif", "font.serif": ["cmr10"],
+        "mathtext.fontset": "cm", "axes.formatter.use_mathtext": True,
+        "axes.unicode_minus": False, "axes.labelsize": 18,
+        "xtick.labelsize": 16, "ytick.labelsize": 16,
+        "pdf.fonttype": 42, "ps.fonttype": 42,
+    })
+    fig, axes = plt.subplots(2, 1, figsize=(5.5, 8.2), layout="constrained")
+    colors = {2: "#ba562c", 0: "#355c87"}
+    for closure, (ax, label) in enumerate(zip(axes, (r"$\eta_{\mathrm{drag}}$", r"$\eta_{\mathrm{sym}}$"))):
+        for threshold in (2, 0):
+            for segment in range(3):
+                rows = data[(data[:, 0] == threshold) & (data[:, 1] == closure)
+                            & (data[:, 2] == segment)]
+                ax.plot(rows[:, 4], rows[:, 5], "--" if segment == 1 else "-",
+                        color=colors[threshold], lw=1.8)
+                if segment == 1:
+                    ax.plot(rows[[0, -1], 4], rows[[0, -1], 5], "o",
+                            color=colors[threshold], ms=5)
+        ax.set_xlabel(r"$\dot{\gamma}$" + f"\n({chr(97 + closure)})")
+        ax.set_ylabel(label)
+        ax.set_box_aspect(0.64)
+        ax.spines[["top", "right"]].set_visible(False)
+    axes[0].set(xlim=(0.02, 0.34), ylim=(0, 1.1))
+    axes[1].set(xlim=(0.025, 0.42), ylim=(0, 0.55))
+    axes[1].axvline(0.20, color="0.5", ls=":", lw=1, zorder=0)
+    axes[0].legend(
+        handles=[Line2D([], [], color=colors[2], label=r"Dry friction ($v_c=2$)"),
+                 Line2D([], [], color=colors[0], label=r"Uniform mobility ($s=1$)")],
+        loc="upper right", bbox_to_anchor=(1.0, 0.72),
+        fontsize=14, frameon=False,
+    )
+    fig.savefig(f"Fig4.eps", bbox_inches="tight", pad_inches=0.16)
+    plt.close(fig)
 
 
 def main():
-    low_fold = brentq(saturating_slope, 0.20, 0.34)
-    high_fold = brentq(saturating_slope, 0.40, 0.449)
-    upper_limit = np.nextafter(A_MAX, 0)
-    up_rate = saturating_rate(low_fold)
-    down_rate = saturating_rate(high_fold)
-    up_landing = brentq(
-        lambda a: saturating_rate(a) - up_rate, high_fold, upper_limit, xtol=1e-15
-    )
-    down_landing = brentq(
-        lambda a: saturating_rate(a) - down_rate, 0, low_fold, xtol=1e-15
-    )
-
-    fig, axes = plt.subplots(3, 1, figsize=(5.2, 10.0), layout="constrained")
-    linear_fold = K * np.sqrt(
-        2 * Q / (1 + 4 * Q + np.sqrt((1 + 4 * Q)**2 + 4 * Q * (1 + Q)))
-    )
-    for start, end, style, color, label in (
-        (0, linear_fold, "-", BLUE, "Attracting (slow)"),
-        (linear_fold, K, "--", RED, "Repelling (slow)"),
-    ):
-        a = np.linspace(start, end, 500)
-        axes[0].plot(linear_rate(a), a / KAPPA, style, color=color, lw=1.8, label=label)
-    axes[0].plot(linear_rate(linear_fold), linear_fold / KAPPA, "o", color=GRAY, ms=4)
-    axes[0].legend(frameon=False, fontsize=14)
-
-    for ax, observable, ymax in zip(axes[1:], (stress, viscosity), (9, 6)):
-        for start, end, style, color in (
-            (1e-5, low_fold, "-", BLUE),
-            (low_fold, high_fold, "--", RED),
-            (high_fold, upper_limit, "-", BLUE),
-        ):
-            a = np.linspace(start, end, 1800)
-            if end == upper_limit:
-                near_limit = A_MAX * (
-                    1 - np.geomspace(1 - start / A_MAX, 1e-15, 500)
-                )
-                a = np.unique(np.concatenate((a, near_limit)))
-            ax.plot(saturating_rate(a), observable(a), style, color=color, lw=1.8)
-        for rate, departure, landing in (
-            (up_rate, low_fold, up_landing),
-            (down_rate, high_fold, down_landing),
-        ):
-            ax.plot(rate, observable(departure), "o", color=GRAY, ms=4, zorder=5)
-            ax.annotate(
-                "", xy=(rate, observable(landing)), xytext=(rate, observable(departure)),
-                arrowprops=dict(arrowstyle="->", linestyle=":", color=GRAY, lw=1.3),
-            )
-        ax.set(xlim=(1.355, 1.59), ylim=(0, ymax), xticks=[1.36, 1.42, 1.48, 1.54])
-
-    for ax, ylabel, panel in zip(axes, (r"$S$", r"$S$", r"$S/\dot\gamma$"), "abc"):
-        ax.set_box_aspect(0.68)
-        ax.set_xlabel(r"$\dot\gamma$" + f"\n({panel})")
-        ax.set_ylabel(ylabel)
-        ax.spines["top"].set_visible(False)
-        ax.spines["right"].set_visible(False)
-        ax.grid(alpha=0.19)
-
-    fig.savefig("Fig4.eps", bbox_inches="tight", pad_inches=0.20)
-    plt.close(fig)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--spacing", type=float, default=0.032)
+    parser.add_argument("--points", type=int, default=18, help="Samples per segment (twice as many on the upper branch).")
+    parser.add_argument("--workers", type=int, default=2)
+    parser.add_argument("--replot", action="store_true")
+    args = parser.parse_args()
+    csv_path = "uniform_mobility.csv"
+    if args.replot:
+        data = np.loadtxt(csv_path, delimiter=",", skiprows=1)
+    else:
+        jobs = [(*case, args.spacing, args.points) for case in CASES]
+        with ProcessPoolExecutor(max_workers=args.workers) as pool:
+            data = np.concatenate(list(pool.map(trace_branch, jobs)))
+        np.savetxt(csv_path, data, delimiter=",",
+                   header="threshold,closure,segment,A,gamma,eta", comments="")
+    plot(data)
 
 
 if __name__ == "__main__":
