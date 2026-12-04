@@ -143,13 +143,18 @@ def plot(data):
     })
     fig, axes = plt.subplots(2, 1, figsize=(5.5, 8.2), layout="constrained")
     colors = {2: "#ba562c", 0: "#355c87"}
+    # Each pair gives the outer-branch and negative-slope styles.
+    branch_styles = {2: ("-", "--"), 0: ("-.", ":")}
     for closure, (ax, label) in enumerate(zip(axes, (r"$\eta_{\mathrm{drag}}$", r"$\eta_{\mathrm{sym}}$"))):
         for threshold in (2, 0):
             for segment in range(3):
                 rows = data[(data[:, 0] == threshold) & (data[:, 1] == closure)
                             & (data[:, 2] == segment)]
-                ax.plot(rows[:, 4], rows[:, 5], "--" if segment == 1 else "-",
-                        color=colors[threshold], lw=1.8)
+                linestyle = branch_styles[threshold][int(segment == 1)]
+                ax.plot(
+                    rows[:, 4], rows[:, 5], linestyle=linestyle,
+                    color=colors[threshold], lw=1.8,
+                )
                 if segment == 1:
                     ax.plot(rows[[0, -1], 4], rows[[0, -1], 5], "o",
                             color=colors[threshold], ms=5)
@@ -158,11 +163,11 @@ def plot(data):
         ax.set_box_aspect(0.64)
         ax.spines[["top", "right"]].set_visible(False)
     axes[0].set(xlim=(0.02, 0.34), ylim=(0, 1.1))
-    axes[1].set(xlim=(0.025, 0.42), ylim=(0, 0.55))
+    axes[1].set(xlim=(0.025, 0.42), ylim=(0, 0.65))
     axes[1].axvline(0.20, color="0.5", ls=":", lw=1, zorder=0)
     axes[0].legend(
-        handles=[Line2D([], [], color=colors[2], label=r"Dry friction ($v_c=2$)"),
-                 Line2D([], [], color=colors[0], label=r"Uniform mobility ($s=1$)")],
+        handles=[Line2D([], [], color=colors[2], linestyle=branch_styles[2][0], label=r"Dry friction ($v_c=2$)"),
+                 Line2D([], [], color=colors[0], linestyle=branch_styles[0][0], label=r"Uniform mobility ($s=1$)")],
         loc="upper right", bbox_to_anchor=(1.0, 0.72),
         fontsize=14, frameon=False,
     )

@@ -58,12 +58,12 @@ ax_config.set(
     ylabel=r"gradient direction $y$",
 )
 
-for values, label, color in [
-    (v0, "undistorted", "0.35"),
-    (v0 - 0.1 * profile, "extension", "#18678b"),
-    (v0 + 0.1 * profile, "compression", "#a34428"),
+for values, label, color, linestyle in [
+    (v0, "undistorted", "0.35", "-"),
+    (v0 - 0.1 * profile, "extension", "#18678b", "--"),
+    (v0 + 0.1 * profile, "compression", "#a34428", ":"),
 ]:
-    ax_potential.plot(r, values, label=label, color=color)
+    ax_potential.plot(r, values, label=label, color=color, linestyle=linestyle)
 ax_potential.axvline(1, color="0.5", ls=":", lw=1)
 ax_potential.set(xlabel=r"$r$" + "\n(b)", ylabel=r"$U_A$")
 ax_potential.legend(fontsize=14, frameon=False)

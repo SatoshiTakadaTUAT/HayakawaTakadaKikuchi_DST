@@ -56,7 +56,7 @@ def main():
         hspace=0.24, wspace=0.45,
     )
 
-    energy_label = r"$U_{\mathrm{A}}$"
+    energy_label = r"$U_A$"
     
     for index, (name, amplitude, label) in enumerate(BRANCHES):
         ax = fig.add_subplot(grid[index, 0], projection="3d")
