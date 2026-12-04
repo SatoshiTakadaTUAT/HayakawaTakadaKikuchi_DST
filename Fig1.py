@@ -65,7 +65,7 @@ for values, label, color in [
 ]:
     ax_potential.plot(r, values, label=label, color=color)
 ax_potential.axvline(1, color="0.5", ls=":", lw=1)
-ax_potential.set(xlabel=r"$r$" + "\n(b)", ylabel=r"$U_{\mathrm{A}}$")
+ax_potential.set(xlabel=r"$r$" + "\n(b)", ylabel=r"$U_A$")
 ax_potential.legend(fontsize=14, frameon=False)
 fig.savefig("Fig1.eps", bbox_inches="tight", pad_inches=0.12)
 plt.close(fig)
