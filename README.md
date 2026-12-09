@@ -1,44 +1,61 @@
 # Stress feedback and population transfer in an overdamped model of discontinuous shear thickening
 
-This repository contains the Python scripts used to generate Figs. 1–5 of the manuscript. The model couples the stationary particle distribution in a two-well potential to a distortion amplitude driven by the particle stress. The figures show the potential geometry, the resulting stationary branches, the effect of removing outer dry friction, and a comparison with an exactly solvable harmonic model.
+This repository contains Python scripts for generating Figs. 1–6 of the manuscript by **Hisao Hayakawa, Satoshi Takada, and Makoto R. Kikuchi**.
 
-## Requirements
+The figures illustrate how feedback between particle stress and an effective potential can produce hysteretic discontinuous shear thickening in the slow-feedback limit. They cover the two-well model with and without outer dry friction, the critical point at which two folds merge, and an exactly solvable harmonic comparison.
 
-Install NumPy, SciPy, and Matplotlib in a Python 3 environment:
+## Installation
 
-```sh
-python3 -m pip install numpy scipy matplotlib
+Install NumPy, SciPy, and Matplotlib in a Python 3 environment.
+
+```bash
+python -m pip install numpy scipy matplotlib
 ```
 
-Fig. 3 uses Matplotlib's bundled `mpl_toolkits.mplot3d` and requests Times New Roman. Install that font in the plotting environment to reproduce the intended typography. Run all commands from the directory containing the scripts. Quotes around filenames with parentheses are required in Bash.
+Run the scripts from the repository root. The scripts read and write their data and figures in the current working directory.
 
-## Reproduce the figures
+## Reproducing the figures
 
-| Figure | Script | Output |
-| --- | --- | --- |
-| 1 | [Fig1.py](Fig1.py) | `Fig1.eps` |
-| 2 | [Fig2_1.py](Fig2_1.py) computes the stationary branches, then [Fig2_2.py](Fig2_2.py) plots them | `branches.csv`, `Fig2.eps` |
-| 3 | [Fig3.py](Fig3.py) | `Fig3.png`, `Fig3.eps` |
-| 4 | [Fig4.py](Fig4.py) | `uniform_mobility.csv`, `Fig4.eps` |
-| 5 | [Fig5.py](Fig5.py) | `Fig5.eps` |
+The commands below assume the scripts are saved under the names in the **Script** column. If your copies have version suffixes such as `Fig1(7).py`, rename them to the corresponding names before running the commands.
 
-```sh
-python3 'Fig1.py'
-OPENBLAS_NUM_THREADS=1 python3 Fig2_1.py
-python3 'Fig2_2.py'
-python3 'Fig3.py'
-OPENBLAS_NUM_THREADS=1 python3 'Fig4.py' --workers 2
-python3 Fig5.py
+| Figure | Script | Calculation or plot | Output |
+| --- | --- | --- | --- |
+| 1 | `Fig1.py` | Model schematic and radial cuts of the two-well potential | `Fig1.eps` |
+| 2 | `Fig2_1.py` | Compute stationary branches with outer dry friction and drag-stress feedback | `branches.csv` |
+| 2 | `Fig2_2.py` | Plot the distortion, drag viscosity, and outer-region occupation from `branches.csv` | `Fig2.eps` |
+| 3 | `Fig3.py` | Plot the potential surfaces of the low- and high-viscosity states at an imposed shear rate of 0.100 using the amplitudes specified in the script | `Fig3.png`, `Fig3.eps` |
+| 4 | `Fig4.py` | Compare the stationary branches for drag and symmetric stress feedback, with and without outer dry friction | `uniform_mobility.csv`, `Fig4.eps` |
+| 5 | `Fig5.py` | Compute the folds and cusp for symmetric feedback at uniform mobility, and plot a fixed-rate section | `kappa_scan_data.npz`, `Fig5.eps` |
+| 6 | `Fig6.py` | Plot the exact harmonic stationary responses for linear and saturating feedback | `Fig6.eps` |
+
+To compute the required data and generate all figures, run
+
+```bash
+python Fig1.py
+python Fig2_1.py
+python Fig2_2.py
+python Fig3.py
+python Fig4.py
+python Fig5.py
+python Fig6.py
 ```
 
-- **Fig. 1** shows the configuration space and radial cuts through the distorted potential.
-- **Fig. 2** plots the distortion amplitude, drag viscosity, and outer occupation along the self-consistent stationary branches with outer dry friction. `branches.csv` contains the amplitude, imposed shear rate, drag stress, drag viscosity, and outer occupation. Rerun only the plotting script if this CSV already exists and the calculation settings are unchanged.
-- **Fig. 3** compares the potentials on the low- and high-viscosity branches at the same imposed shear rate, 0.100. The script contains the two distortion amplitudes and can be run independently of Fig. 2.
-- **Fig. 4** compares dry friction with uniform mobility, using drag and symmetric stresses in separate panels. To redraw the figure using the existing data, run `python3 'Fig4(3).py' --replot`. Regenerate the CSV after changing any parameter that affects the calculation or its sampling range.
-- **Fig. 5** plots the harmonic-model comparison for linear and saturating feedback. The script evaluates the analytical branch relations and locates folds and landing states by scalar root finding.
+The stationary solves and fold searches for Figs. 2, 4, and 5 can take considerably longer than plotting. Figure 3 uses amplitudes specified in its script and can be generated independently.
 
-The Fig. 2 and Fig. 4 calculations require repeated sparse linear solves and may take significantly longer than plotting. `OPENBLAS_NUM_THREADS=1` limits thread use when several worker processes are active. For Fig. 4, `--points` controls branch sampling, and `--spacing` sets the dry-friction grid spacing. The uniform-mobility grid spacing is set in the script.
+### Redrawing from saved numerical data
+
+If the data files are already available in the working directory, use these commands to regenerate the plots without repeating the stationary solves.
+
+```bash
+python Fig2_2.py                 # reads branches.csv
+python Fig4.py --replot          # reads uniform_mobility.csv
+python Fig5.py --replot          # reads kappa_scan_data.npz
+```
+
+For Fig. 4, `--workers` controls the number of worker processes, `--points` controls branch sampling, and `--spacing` sets the dry-friction grid spacing. For Fig. 5, `--spacing` sets the grid spacing for the uniform-mobility scan. Omit `--replot` to recompute the data after changing numerical settings. For Fig. 3, install Times New Roman if you want the typeface requested by the script.
 
 ## Citation
 
-If you use these scripts, please cite the accompanying manuscript, *Stress feedback and population transfer in an overdamped model of discontinuous shear thickening*.
+If you use these scripts, please cite the associated manuscript.
+
+> H. Hayakawa, S. Takada, and M. R. Kikuchi, “Stress feedback and population transfer in an overdamped model of discontinuous shear thickening.”
