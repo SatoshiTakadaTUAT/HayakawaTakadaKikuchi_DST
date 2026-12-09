@@ -137,7 +137,7 @@ def plot(data):
     plt.rcParams.update({
         "font.family": "serif", "font.serif": ["cmr10"],
         "mathtext.fontset": "cm", "axes.formatter.use_mathtext": True,
-        "axes.unicode_minus": False, "axes.labelsize": 18,
+        "axes.unicode_minus": False, "axes.labelsize": 24,
         "xtick.labelsize": 16, "ytick.labelsize": 16,
         "pdf.fonttype": 42, "ps.fonttype": 42,
     })

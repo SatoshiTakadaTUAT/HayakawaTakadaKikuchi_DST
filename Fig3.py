@@ -88,7 +88,7 @@ def main():
         cbar.set_label(energy_label, fontsize=20, rotation=90, labelpad=10)
         cbar.ax.tick_params(labelsize=16, length=5, width=1)
 
-    fig.savefig("Fig3.png", format="png", dpi=450, bbox_inches="tight")
+    fig.savefig("Fig3.png", format="png", dpi=300, bbox_inches="tight")
     fig.savefig("Fig3.eps", format="eps", bbox_inches="tight")
     plt.close(fig)
 
